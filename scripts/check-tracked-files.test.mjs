@@ -109,6 +109,20 @@ test('reports models reached without a key or under another spelling', () => {
   );
 });
 
+test('reports flow-style model permissions, and allows .claude/ paths and comments that only mention claude', () => {
+  const workflow = [
+    'permissions: { contents: read, models: read }',
+    'permissions: write-all',
+    '# Never run claude -p in CI',
+    '      - run: test -d .claude && cp -p .claude/settings.json out/',
+    '      - run: ls .claude/skills; mkdir -p reports',
+  ].join('\n');
+  assert.deepEqual(
+    checkTrackedFiles([textFile('.github/workflows/x.yml', workflow)]),
+    [1, 2].map((line) => `.github/workflows/x.yml: line ${line}: ${AI_IN_CI}`),
+  );
+});
+
 test('allows only listed actions and local ones, in any spelling of the uses line', () => {
   const workflow = [
     '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',

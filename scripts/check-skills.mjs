@@ -33,10 +33,11 @@ function parseFrontmatter(text) {
   let key = null;
   let joiner = ' ';
   for (const line of lines.slice(1, end)) {
-    const field = line.match(/^([A-Za-z][\w-]*):(.*)$/);
+    // YAML also reads a quoted key ("hooks":) and a space before the colon (hooks :).
+    const field = line.match(/^(["']?)([A-Za-z][\w-]*)\1\s*:(.*)$/);
     if (field) {
-      key = field[1];
-      const value = scalar(field[2].trim());
+      key = field[2];
+      const value = scalar(field[3].trim());
       const block = value.match(/^([>|])[+-]?$/)?.[1];
       joiner = block === '|' ? '\n' : ' ';
       fields[key] = block ? '' : value;
@@ -67,17 +68,20 @@ function frontmatterProblems(fields, folder) {
   const invocation = fields['disable-model-invocation'];
   if (invocation !== undefined && !/^(true|false)$/i.test(invocation))
     problems.push(`disable-model-invocation must be true or false, not "${invocation}"`);
-  for (const key of ['allowed-tools', 'hooks'])
-    if (key in fields)
-      problems.push(`${key} lets the skill act without asking; remove it and write the steps as instructions (docs/AGENT_TOOLS.md#settings)`);
   return problems;
 }
 
-// Inline shell (!`cmd`) runs when the skill loads, before Claude reads it; settings.json also disables it.
-function bodyProblems(text) {
-  return /!`/.test(text)
-    ? ['inline shell (!`cmd`) runs before Claude reads the skill; tell Claude to run the command instead']
-    : [];
+// What a SKILL.md must not carry, because Claude may edit skills without asking: frontmatter that grants tools
+// or hooks, and inline shell (!`cmd`), which runs when the skill loads. The guard hook runs this on the file as
+// an edit would leave it.
+export function escalationProblems(text) {
+  const fields = parseFrontmatter(text) ?? {};
+  const problems = ['allowed-tools', 'hooks']
+    .filter((key) => key in fields)
+    .map((key) => `${key} lets the skill act without asking; remove it and write the steps as instructions (docs/AGENT_TOOLS.md#settings)`);
+  if (/!`/.test(text))
+    problems.push('inline shell (!`cmd`) runs before Claude reads the skill; tell Claude to run the command instead');
+  return problems;
 }
 
 export function skillProblems(root) {
@@ -103,7 +107,7 @@ export function skillProblems(root) {
       continue;
     }
     problems.push(
-      ...[...frontmatterProblems(fields, folder), ...bodyProblems(text)].map((problem) => `${dir}/SKILL.md: ${problem}`),
+      ...[...frontmatterProblems(fields, folder), ...escalationProblems(text)].map((problem) => `${dir}/SKILL.md: ${problem}`),
     );
   }
   return problems;
