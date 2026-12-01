@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Blocks what must never reach the repository: env files and private keys, databases and archives, build
-// output and local notes, files over the size limit, and text that reveals a developer's machine (home-folder
-// paths, the local user and host names). The rules and their reasons are in docs/SECURITY.md. CI checks every
-// tracked file; the pre-commit hook passes --staged to check only what is about to be committed.
+// Blocks what must never reach the repository: env files and private keys, personal Claude Code settings,
+// databases and archives, build output and local notes, files over the size limit, text that reveals a
+// developer's machine (home-folder paths, the local user and host names), a CI workflow that runs an AI model
+// or holds a model credential, and committed Claude Code config that changes how it signs in or where it sends
+// requests. The rules and their reasons are in docs/SECURITY.md. CI checks every tracked file; the pre-commit
+// hook passes --staged to check only what is about to be committed.
 import { execFileSync } from 'node:child_process';
 import { hostname, userInfo } from 'node:os';
 import { posix, resolve } from 'node:path';
@@ -36,6 +38,56 @@ const FORBIDDEN_DIRS = ['docs/scratch/', 'node_modules/', 'dist/', 'build/', 'co
 const FORBIDDEN_NAMES = [
   [/^\.env(\..+)?$/, 'env files hold local settings and secrets; only .env.example is committed'],
   [/^id_(rsa|dsa|ecdsa|ed25519)/, 'SSH keys never go in git'],
+  [/^CLAUDE\.local\.md$/, 'personal Claude Code notes stay local; shared instructions go in AGENTS.md or CLAUDE.md'],
+];
+const FORBIDDEN_PATHS = [
+  [
+    /(^|\/)\.claude\/settings\.local\.json$/,
+    'personal Claude Code settings stay local: "don\'t ask again" saves whole commands, tokens included, into this file',
+  ],
+];
+// The only actions and reusable workflows CI may use. An action can run a model with no key in sight (GitHub
+// Models needs only the job token), so a new one is checked by a person and added here, never matched by name.
+const ALLOWED_ACTIONS = new Set(['actions/checkout', 'actions/setup-node']);
+const WORKFLOW_PATH = /^\.github\/(workflows|actions)\/.+\.ya?ml$/;
+// Content rules for some paths. Each names the line it found, never the text, so the output doesn't repeat it.
+const CONTENT_RULES = [
+  {
+    path: WORKFLOW_PATH,
+    matches: (line) => {
+      const action = line.match(/^\s*(?:-\s*)?uses:\s*['"]?([^\s'"#@]+)/)?.[1];
+      return Boolean(action) && !action.startsWith('./') && !ALLOWED_ACTIONS.has(action.toLowerCase());
+    },
+    reason:
+      'uses an action or reusable workflow that is not on the allowlist; check that it runs no AI model, then add it to ALLOWED_ACTIONS in scripts/check-tracked-files.mjs (docs/SECURITY.md#no-ai-in-ci)',
+  },
+  {
+    path: WORKFLOW_PATH,
+    patterns: [
+      /anthropics\/claude-code(-base)?-action/i,
+      /@anthropic-ai\//i,
+      /claude\.ai\/install/i,
+      /\bclaude\b[^\n]*?\s(-p|--print)\b|\bclaude\s+ultrareview\b/,
+      /\b(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)\b/,
+      /\b(OPENAI|AZURE_OPENAI|GEMINI|GOOGLE_GENAI|MISTRAL|GROQ|XAI|DEEPSEEK|OPENROUTER|COHERE)_API_KEY\b/,
+      /openai\/codex-action|google-github-actions\/run-gemini-cli|actions\/ai-inference/i,
+      /\bgh\s+models\b|^\s*models\s*:\s*(read|write)\b/,
+      /api\.(anthropic|openai)\.com|generativelanguage\.googleapis\.com|models\.github\.ai/i,
+    ],
+    reason:
+      'runs an AI model in CI or hands CI a model credential; CI here runs only deterministic checks and holds no model API key (docs/SECURITY.md#no-ai-in-ci)',
+  },
+  {
+    // Only where a key is set (a JSON key or NAME=value), so a sandbox entry that denies the variable still passes.
+    path: /(^|\/)(\.claude\/.+\.json|\.mcp\.json)$/,
+    patterns: [
+      /"apiKeyHelper"\s*:/,
+      /"(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CODE_OAUTH_TOKEN)"\s*:/,
+      /\b(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CODE_OAUTH_TOKEN)=/,
+    ],
+    reason:
+      "changes how Claude Code signs in or where it sends requests; everyone signs in with their own login, and committed config never changes that (docs/SECURITY.md#coding-agents-on-developer-machines)",
+  },
 ];
 // Written with escaped slashes so this file never matches its own patterns. The node and runner accounts
 // belong to Docker images and CI runners, not to anyone's machine.
@@ -66,13 +118,18 @@ export function machineNamePatterns(names) {
 }
 
 // Errors name the line, never the matched text, so the output doesn't repeat what it found.
-function contentErrors(text, machinePatterns) {
+function contentErrors(path, text, machinePatterns) {
+  const rules = CONTENT_RULES.filter((rule) => rule.path.test(path));
   const errors = [];
   text.split(/\r?\n/).forEach((line, index) => {
     if (HOME_PATH_PATTERNS.some((pattern) => pattern.test(line)))
       errors.push(`line ${index + 1}: home-folder path; refer to the location by an env var instead`);
     if (machinePatterns.some((pattern) => pattern.test(line)))
       errors.push(`line ${index + 1}: this machine's user or host name`);
+    for (const rule of rules) {
+      const hit = rule.matches ? rule.matches(line) : rule.patterns.some((pattern) => pattern.test(line));
+      if (hit) errors.push(`line ${index + 1}: ${rule.reason}`);
+    }
   });
   return errors;
 }
@@ -83,13 +140,15 @@ function fileErrors(file, machinePatterns) {
   const extension = extensionOf(name);
   const dir = FORBIDDEN_DIRS.find((prefix) => file.path.startsWith(prefix));
   const nameReason = forbiddenNameReason(name);
+  const pathReason = FORBIDDEN_PATHS.find(([pattern]) => pattern.test(file.path))?.[1];
   const errors = [];
   if (FORBIDDEN_EXTENSIONS.has(extension)) errors.push(`.${extension} files never go in git`);
   if (dir) errors.push(`${dir} holds local notes or build output`);
   if (nameReason) errors.push(nameReason);
+  if (pathReason) errors.push(pathReason);
   if (file.size > MAX_BYTES && !SIZE_LIMIT_EXEMPT.has(name))
     errors.push(`${Math.ceil(file.size / 1024)} KiB is over the 1 MiB limit`);
-  if (file.text !== null) errors.push(...contentErrors(file.text, machinePatterns));
+  if (file.text !== null) errors.push(...contentErrors(file.path, file.text, machinePatterns));
   return errors.map((error) => `${file.path}: ${error}`);
 }
 

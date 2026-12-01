@@ -1,14 +1,20 @@
 #!/usr/bin/env node
-// PreToolUse hook shared by Claude Code (.claude/settings.json) and Codex (.codex/hooks.json). It blocks edits
-// to files an agent must not change and shell commands that bypass the repo's guardrails. Instructions in
-// AGENTS.md are requests; this is the enforcement. Exit code 2 blocks the call and sends stderr back to the
-// agent, so each message says what to do instead.
+// Claude Code PreToolUse hook (.claude/settings.json). It blocks edits to files an agent must not change and
+// shell commands that bypass the repo's guardrails. Instructions in AGENTS.md are requests; this is the
+// enforcement. Exit code 2 blocks the call and sends stderr back to the agent, so each message says what to do
+// instead. It fails closed: input it can't read is blocked too, and settings.json sets onFailure to block, so a
+// crash or a timeout blocks rather than lets the call through.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BLOCKED = 2;
-const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+// Monitor runs a shell command too, and a Bash matcher also fires for it.
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
+// A skill that Claude may edit without asking must not be able to grant itself more: tool permissions, hooks,
+// or inline shell that runs when the skill loads.
+const SKILL_PATH = /(^|\/)\.claude\/skills\//;
+const SKILL_ESCALATION = /^\s*(allowed-tools|hooks)\s*:|!`/m;
 const FILE_RULES = [
   {
     test: (path) => /(^|\/)\.env(\.[^/]+)?$/.test(path) && !/(^|\/)\.env\.example$/.test(path),
@@ -69,26 +75,30 @@ function skipsCommitHooks(command) {
 
 const COMMAND_RULES = [
   {
-    test: (command) => /(^|\s)--no-verify(?=\s|$)/i.test(command) || HOOKS_PATH_CHANGE.test(command) || skipsCommitHooks(command),
+    // git accepts any unique prefix of a long option, so --no-veri is --no-verify.
+    test: (command) => /(^|\s)--no-veri(f|fy)?(?=\s|$)/i.test(command) || HOOKS_PATH_CHANGE.test(command) || skipsCommitHooks(command),
     reason: 'skips the git hooks that check secrets and docs. Fix what the hook reports instead.',
   },
   {
     test: (command) =>
-      /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(-f|--force|--force-with-lease)(=\S*)?(?=\s|$)|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s\+\S/.test(command),
-    reason: 'rewrites shared history. Ask the user to run it.',
+      /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(-f|-d|--force|--force-with-lease|--delete|--mirror)(=\S*)?(?=\s|$)|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s[+:]\S/.test(command),
+    reason: 'rewrites or deletes shared history. Ask the user to run it.',
   },
   {
     test: (command) => /(^|[\s'"=/<>])\.env(?!\.example)(\.[\w.-]+)?(?=$|[\s'";|&)<>])/.test(command),
     reason: 'touches .env, which holds local secrets. Read .env.example for the variable names, and ask the user for values.',
   },
 ];
-// Codex sends file edits as one apply_patch call whose patch names each file it adds, updates, deletes or moves to.
-const PATCH_PATH = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
-
 function editedPaths(event) {
   const input = event.tool_input ?? {};
-  if (event.tool_name === 'apply_patch') return [...String(input.command ?? '').matchAll(PATCH_PATH)].map((m) => m[1].trim());
   return [input.file_path, input.notebook_path].filter((path) => typeof path === 'string');
+}
+
+// The text an edit writes: Write's content, Edit's new_string, each MultiEdit edit, NotebookEdit's new_source.
+function writtenText(event) {
+  const input = event.tool_input ?? {};
+  const edits = Array.isArray(input.edits) ? input.edits.map((edit) => edit?.new_string) : [];
+  return [input.content, input.new_string, input.new_source, ...edits].filter((text) => typeof text === 'string').join('\n');
 }
 
 function shellCommand(event) {
@@ -100,6 +110,10 @@ export function violations(event) {
   for (const path of editedPaths(event).map((p) => p.replace(/\\/g, '/'))) {
     const rule = FILE_RULES.find(({ test }) => test(path));
     if (rule) found.push(`Blocked edit of ${path}: it ${rule.reason}`);
+    if (SKILL_PATH.test(path) && SKILL_ESCALATION.test(writtenText(event)))
+      found.push(
+        `Blocked edit of ${path}: project skills carry no allowed-tools, hooks or inline shell (!\`cmd\`), which would run without asking. Write the steps as instructions instead.`,
+      );
   }
   const command = shellCommand(event);
   for (const { test, reason } of COMMAND_RULES) {
@@ -113,8 +127,10 @@ function main() {
   try {
     event = JSON.parse(readFileSync(0, 'utf8'));
   } catch {
-    console.error('guard-tool-use: could not parse the hook input; allowing the call.');
-    process.exit(1);
+    console.error(
+      'guard-tool-use: could not parse the hook input; blocking the call. Check that Claude Code is 2.1.326 or later, and tell the user.',
+    );
+    process.exit(BLOCKED);
   }
   const found = violations(event);
   if (found.length) {

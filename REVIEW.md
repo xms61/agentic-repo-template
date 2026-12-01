@@ -1,6 +1,6 @@
 # Review guidelines
 
-For AI reviewers (the Claude review workflow and Claude Code Review, Codex through AGENTS.md, Copilot through `.github/copilot-instructions.md`) and for people. Keep it short: a long review brief dilutes the rules that matter.
+For the reviewer subagent, `/code-review` and people. AI review runs on the author's machine before the pull request, never in CI; it may block a change, and a person approves the merge. Keep this short: a long review brief dilutes the rules that matter.
 
 ## Report
 - Only issues that matter: bugs, security problems, data loss, behavior the change claims but doesn't deliver, and new behavior without a test. Label each **P0** (must fix before merge) or **P1** (should fix before merge).
@@ -16,7 +16,7 @@ For AI reviewers (the Claude review workflow and Claude Code Review, Codex throu
 - Tests: new behavior has a test that fails without the change, and no test or check was weakened, skipped or deleted to get green. A test that would still pass if every function it calls returned nothing counts as missing.
 - Secrets and machine details: none in code, logs, docs or fixtures ([docs/SECURITY.md](docs/SECURITY.md)).
 - Docs: changed behavior is reflected in the doc the [AGENTS.md](AGENTS.md) map points to.
-- Agent and CI config: changes to `.github/workflows/`, `.agents/`, `.claude/`, `.codex/`, `.gemini/`, `.githooks/` or `scripts/agent-hooks/` are flagged for a human reviewer, and must never let untrusted text (issues, PR descriptions, comments) reach an agent that holds secrets.
+- Agent and CI config: changes to `.github/`, `.githooks/`, `.claude/` (skills included), `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, this file or `scripts/agent-hooks/` are flagged for a human reviewer. A workflow never runs a model or holds a model API key, and no change lets untrusted text (issues, PR descriptions, comments) reach an agent that holds secrets.
 
 ## Re-reviews
 Report only new findings and whether earlier ones were fixed. Don't repeat resolved points.

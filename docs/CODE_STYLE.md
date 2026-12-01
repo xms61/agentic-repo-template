@@ -17,7 +17,7 @@ How code in this repo is written. A rule a tool can check belongs in the linter 
 - No emoji or marketing words in code, logs, commits or docs. A coding agent's own attribution line is the exception ([below](#commits-and-pull-requests)).
 
 ## Custom checks
-When a rule can be checked, write the check instead of the sentence. The [retro skill](../.agents/skills/retro/SKILL.md) decides which level a rule gets; this is how to write the check.
+When a rule can be checked, write the check instead of the sentence. The [retro skill](../.claude/skills/retro/SKILL.md) decides which level a rule gets; this is how to write the check.
 - Configure an existing rule before writing a new one. Most "use X, not Y" rules are a setting of a rule the linter already has, such as ESLint's `no-restricted-imports` or `no-restricted-syntax`, with a custom message.
 - The error names the fix: the file, function or command to use instead, in words an agent can act on.
 - Each custom rule has a test with a failing case taken from the real mistake and a passing case for the right form: `invalid` and `valid` cases in the linter's `RuleTester`, or `# ruleid:` and `# ok:` annotations run by `semgrep --test`, plus a `.fixed` file when the rule has an autofix.
@@ -37,6 +37,6 @@ TODO(template): language version, formatter, linter and their config files, and 
 
 ## Releases
 - Pull requests leave the version and CHANGELOG.md alone, so parallel ones don't conflict on the same lines. Both change once, at release.
-- Before a release, run the [doc-gardening pass](../.agents/skills/doc-gardening/SKILL.md).
+- Before a release, run the [doc-gardening pass](../.claude/skills/doc-gardening/SKILL.md).
 - Bump the version by [Semantic Versioning](https://semver.org/spec/v2.0.0.html) wherever the stack keeps it (`package.json` to start): patch for fixes, minor for new capability, major for breaking changes.
 - Write the CHANGELOG.md entry from the pull requests merged since the last release, under Added, Changed, Fixed and Removed ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)). Keep about the latest five releases there, and move older ones to the top of [the archive](CHANGELOG-archive.md).

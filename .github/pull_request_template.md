@@ -4,6 +4,9 @@
 ## Verification
 <!-- The commands you ran and their result, for example: `npm run verify` passed. -->
 
+## Risk
+<!-- Can a revert undo this? Name anything it can't: a data migration, deleted data, a published API, a sent message. What outside the diff could break, and how did you check the one fact that makes the change safe? -->
+
 ## Checks
 - [ ] `npm run verify` passes
 - [ ] Docs that describe changed behavior are updated, with a new `last-verified`

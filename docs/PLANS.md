@@ -1,17 +1,31 @@
 ---
 status: draft
-last-verified: 2026-10-14
+last-verified: 2026-12-01
 ---
 
 # Plans
 
+## From idea to merge
+Each stage hands the next a file in the repo, so any session can pick up where the last one stopped.
+
+| Stage | What happens | Leaves behind |
+| :-- | :-- | :-- |
+| 1. Grill | The [grill-with-docs skill](../.claude/skills/grill-with-docs/SKILL.md) interviews the user in rounds until every open decision is settled. For work that spans sessions, the plan file is created first, with Purpose and Context, to hold the decisions | Decisions in the plan's Decision log; terms in `docs/GLOSSARY.md`; design docs for hard-to-reverse calls |
+| 2. Plan | The [exec-plan skill](../.claude/skills/exec-plan/SKILL.md) turns the settled decisions into milestones, each with acceptance criteria that trace to a decision | An exec plan in `docs/exec-plans/active/` |
+| 3. Split | Milestones that can run in parallel, or that someone else will pick up, become [tickets](#tickets) | GitHub issues with blocked-by links |
+| 4. Build | One milestone or ticket at a time: test first, then code, then `npm run verify`, and a run of the verification skill for anything a user sees ([TESTING.md](TESTING.md)) | Commits that tick the plan; evidence for the pull request |
+| 5. Review | The reviewer subagent gets the task and reads the diff itself, for up to three rounds; then a pull request, deterministic CI, and a person's approval ([REVIEW.md](../REVIEW.md)) | A merged pull request |
+| 6. Close | The plan gets its Outcome and moves to `completed/`; a session that went badly gets a [retro](../.claude/skills/retro/SKILL.md) | A completed plan; new checks for repeated mistakes |
+
+The stages loop back. A decision that turns up during Build, or a Surprise that overturns one, goes back to a short grill on that decision alone, and the plan is updated before work goes on. A small change skips stages 2 and 3, but still gets a grill when it leaves design choices open; its decisions wait in `docs/scratch/` and go into the pull request description.
+
 ## Which kind of plan
 - **Small change** (one session, one area, describable in one sentence): no plan file. Notes go in `docs/scratch/` if they help; the PR description records the outcome.
 - **Exec plan**: work that spans sessions or areas, a migration, or anything someone else may have to resume. It is committed with the code and updated in the same commits.
-- **Exec plan with tickets**: an exec plan whose milestones can run in parallel, or will be picked up by another person or a cloud agent. Those milestones become [tickets](#tickets) on GitHub Issues.
+- **Exec plan with tickets**: an exec plan whose milestones can run in parallel, or will be picked up by another person or another Claude Code session. Those milestones become [tickets](#tickets) on GitHub Issues.
 
 ## Exec plans
-- Create `docs/exec-plans/active/YYYY-MM-DD-<short-name>.md` from the template below before the first code change. Check the [active plans](exec-plans/active/) first: the work may already be planned. The [exec-plan skill](../.agents/skills/exec-plan/SKILL.md) walks an agent through starting, resuming and finishing one.
+- Create `docs/exec-plans/active/YYYY-MM-DD-<short-name>.md` from the template below before the first code change. Check the [active plans](exec-plans/active/) first: the work may already be planned. The [exec-plan skill](../.claude/skills/exec-plan/SKILL.md) walks an agent through starting, resuming and finishing one.
 - Write it for a reader who has only the repo and the plan: link the files and docs it depends on instead of assuming them.
 - Make every milestone small enough to verify on its own, and say how.
 - Tick progress items and log decisions as they happen, not at the end. Milestones that are tickets are the exception: GitHub tracks them ([Tickets](#tickets)).
