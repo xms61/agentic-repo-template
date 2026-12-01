@@ -12,7 +12,7 @@ The doc rules are in [docs/KNOWLEDGE_BASE.md](../../../docs/KNOWLEDGE_BASE.md); 
    - The doc is wrong and the code is right: fix the doc and set `last-verified` to today's UTC date.
    - The code looks wrong: add a row to the [tech-debt tracker](../../../docs/exec-plans/tech-debt-tracker.md). A gardening pass doesn't change behavior.
    - The doc can't be fixed now: set its status to `stub` so nobody relies on it.
-3. If the repo has a verification skill (`.agents/skills/verify-*/`), drive every feature in its map once, following its Launch, Doctor and Cleanup sections.
+3. If the repo has a verification skill (`.claude/skills/verify-*/`), drive every feature in its map once, following its Launch, Doctor and Cleanup sections.
    - The map or the harness is wrong and the app is right: fix the skill, and drive that feature again before calling it fixed.
    - The app is wrong: open an issue or add a tech-debt row. Product code stays as it is in this pass.
    - A feature can't be reached: record the missing precondition and the route tried in the feature's Gotchas.

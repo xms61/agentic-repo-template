@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Turn mistakes agents keep making in this repo into checks, pointers and review rules, so the next session can't repeat them. Use when asked for a retro, after a session that went worse than it should have, or when an agent is corrected for a mistake it made before.
+description: Turn mistakes agents keep making in this repo into checks, pointers and review rules, so the next session can't repeat them. Run it after a session that went worse than it should have.
 disable-model-invocation: true
 ---
 

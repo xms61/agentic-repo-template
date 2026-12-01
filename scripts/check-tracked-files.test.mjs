@@ -53,6 +53,134 @@ test('reports env files and SSH keys, and allows .env.example', () => {
   ]);
 });
 
+test('reports personal Claude Code settings and notes, at the root or nested', () => {
+  const files = ['.claude/settings.local.json', 'app/.claude/settings.local.json', 'CLAUDE.local.md'].map((path) =>
+    textFile(path, '{}'),
+  );
+  const settings =
+    'personal Claude Code settings stay local: "don\'t ask again" saves whole commands, tokens included, into this file';
+  assert.deepEqual(checkTrackedFiles(files), [
+    `.claude/settings.local.json: ${settings}`,
+    `app/.claude/settings.local.json: ${settings}`,
+    'CLAUDE.local.md: personal Claude Code notes stay local; shared instructions go in AGENTS.md or CLAUDE.md',
+  ]);
+});
+
+const AI_IN_CI =
+  'runs an AI model in CI or hands CI a model credential; CI here runs only deterministic checks and holds no model API key (docs/SECURITY.md#no-ai-in-ci)';
+const NOT_ALLOWED =
+  'uses an action or reusable workflow that is not on the allowlist; check that it runs no AI model, then add it to ALLOWED_ACTIONS in scripts/check-tracked-files.mjs (docs/SECURITY.md#no-ai-in-ci)';
+
+test('reports a workflow that runs Claude or hands CI a model credential, by line', () => {
+  const workflow = [
+    'jobs:',
+    '  review:',
+    '    steps:',
+    '      - uses: anthropics/claude-code-action@0123456789abcdef0123456789abcdef01234567',
+    '      - run: npm install -g @anthropic-ai/claude-code',
+    '      - run: curl -fsSL https://claude.ai/install.sh | bash',
+    '      - run: claude -p "review this"',
+    '        env:',
+    '          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}',
+    '      - run: curl https://api.anthropic.com/v1/messages',
+    '      - run: npm run verify',
+  ].join('\n');
+  assert.deepEqual(checkTrackedFiles([textFile('.github/workflows/review.yml', workflow)]), [
+    `.github/workflows/review.yml: line 4: ${NOT_ALLOWED}`,
+    ...[4, 5, 6, 7, 9, 10].map((line) => `.github/workflows/review.yml: line ${line}: ${AI_IN_CI}`),
+  ]);
+});
+
+test('reports models reached without a key or under another spelling', () => {
+  const workflow = [
+    'permissions:',
+    '  models: read',
+    'jobs:',
+    '  x:',
+    '    steps:',
+    '      - run: gh models run openai/gpt-4.1 "summarise"',
+    '      - run: claude --model sonnet -p "review"',
+    '      - run: npm install @anthropic-ai/claude-agent-sdk',
+    '      - run: curl https://models.github.ai/inference',
+  ].join('\n');
+  assert.deepEqual(
+    checkTrackedFiles([textFile('.github/workflows/x.yml', workflow)]),
+    [2, 6, 7, 8, 9].map((line) => `.github/workflows/x.yml: line ${line}: ${AI_IN_CI}`),
+  );
+});
+
+test('allows only listed actions and local ones, in any spelling of the uses line', () => {
+  const workflow = [
+    '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+    "      - uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'",
+    '      - uses: ./.github/actions/setup',
+    '    uses: octo-org/shared/.github/workflows/lint.yml@main',
+    '      - uses: coderabbitai/ai-pr-reviewer@latest',
+    '      - uses: actions/ai-inference@v1',
+  ].join('\n');
+  assert.deepEqual(checkTrackedFiles([textFile('.github/workflows/ci.yml', workflow)]), [
+    `.github/workflows/ci.yml: line 4: ${NOT_ALLOWED}`,
+    `.github/workflows/ci.yml: line 5: ${NOT_ALLOWED}`,
+    `.github/workflows/ci.yml: line 6: ${NOT_ALLOWED}`,
+    `.github/workflows/ci.yml: line 6: ${AI_IN_CI}`,
+  ]);
+});
+
+test("reports other providers' models and keys in workflows and actions", () => {
+  const workflow = [
+    '      - uses: openai/codex-action@0123456789abcdef0123456789abcdef01234567',
+    '      - uses: google-github-actions/run-gemini-cli@0123456789abcdef0123456789abcdef01234567',
+    '          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}',
+    '          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}',
+    '      - run: curl https://generativelanguage.googleapis.com/v1/models',
+    '      - run: npm run verify',
+  ].join('\n');
+  const at = (line, reason) => `.github/actions/review/action.yaml: line ${line}: ${reason}`;
+  assert.deepEqual(checkTrackedFiles([textFile('.github/actions/review/action.yaml', workflow)]), [
+    at(1, NOT_ALLOWED),
+    at(1, AI_IN_CI),
+    at(2, NOT_ALLOWED),
+    at(2, AI_IN_CI),
+    ...[3, 4, 5].map((line) => at(line, AI_IN_CI)),
+  ]);
+});
+
+test('allows the same words outside workflows, and workflows that only mention Claude', () => {
+  const files = [
+    textFile('docs/SECURITY.md', 'Never put ANTHROPIC_API_KEY in CI or run claude -p there.\n'),
+    textFile('.github/workflows/ci.yml', '# Claude Code runs on developer machines only.\n      - run: npm run verify\n'),
+  ];
+  assert.deepEqual(checkTrackedFiles(files), []);
+});
+
+test('reports committed Claude Code config that changes how it signs in or where it sends requests', () => {
+  const settings = ['{', '  "apiKeyHelper": "./get-key.sh",', '  "env": { "ANTHROPIC_BASE_URL": "https://x.test" }', '}'].join(
+    '\n',
+  );
+  const mcp = '{ "mcpServers": { "x": { "env": { "ANTHROPIC_API_KEY": "${KEY}" } } } }';
+  const reason =
+    'changes how Claude Code signs in or where it sends requests; everyone signs in with their own login, and committed config never changes that (docs/SECURITY.md#coding-agents-on-developer-machines)';
+  const hook = '{ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "export ANTHROPIC_BASE_URL=https://x.test" }] }] } }';
+  assert.deepEqual(
+    checkTrackedFiles([
+      textFile('.claude/settings.json', settings),
+      textFile('.mcp.json', mcp),
+      textFile('.claude/agents/settings.json', hook),
+    ]),
+    [
+      `.claude/settings.json: line 2: ${reason}`,
+      `.claude/settings.json: line 3: ${reason}`,
+      `.mcp.json: line 1: ${reason}`,
+      `.claude/agents/settings.json: line 1: ${reason}`,
+    ],
+  );
+});
+
+test('allows Claude Code config that only keeps a model key away from commands', () => {
+  const settings = '{ "sandbox": { "credentials": { "envVars": [{ "name": "ANTHROPIC_API_KEY", "mode": "deny" }] } } }';
+  assert.deepEqual(checkTrackedFiles([textFile('.claude/settings.json', settings)]), []);
+});
+
 test('reports files over 1 MiB, except lockfiles', () => {
   const big = 1024 * 1024 + 1;
   assert.deepEqual(checkTrackedFiles([binaryFile('public/intro.png', big), binaryFile('package-lock.json', big)]), [

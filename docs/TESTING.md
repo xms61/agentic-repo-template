@@ -1,12 +1,12 @@
 ---
 status: draft
-last-verified: 2026-10-14
+last-verified: 2026-12-01
 ---
 
 # Testing
 
 ## Principles
-- Test first: write or update the test, watch it fail for the right reason, then make it pass. A test that has never failed proves nothing.
+- Test first: write or update the test, watch it fail for the right reason, then make it pass. A test that has never failed proves nothing. Work one behavior at a time, test then code, rather than writing every test before any code: tests written ahead of the code test what you imagined, not what you built.
 - `npm run verify` runs every check a change must pass, locally and in CI. When it gets slow, add a fast subset for the edit loop; don't drop checks from `verify`.
 - Tests never use the network or real user data. Use in-memory or temp-dir stores and stubs.
 - Quiet on success, specific on failure: a failing test names the case and the expected and actual values. Thousands of lines of passing output bury the one line an agent needs.
@@ -27,7 +27,7 @@ When a change alters what a user sees or does, prove it on the running app, not 
 - Keep the evidence (screenshots, transcripts, response bodies, exit codes) where the PR can point to it, and say in the PR what you could not check.
 
 ## Verification skill
-Once the app runs, it gets a project skill, `.agents/skills/verify-<app>/`, that any agent follows to drive the real app the way a user does. Write it from what the repo shows (the dev command, existing browser or terminal harnesses, routes and commands) and ask only what the code can't answer. It has these sections, each with this repo's real commands and handles:
+Once the app runs, it gets a project skill, `.claude/skills/verify-<app>/`, that Claude follows to drive the real app the way a user does. The [create-verification-skill skill](../.claude/skills/create-verification-skill/SKILL.md) writes it from what the repo shows and proves it once. It has these sections, each with this repo's real commands and handles:
 - **Launch:** the command that starts the app from an empty data directory, migrations and seed data included; the signal that it is ready to use, not only running; and how to stop it. Say whether two instances can run side by side; if not, drive only an instance this run started.
 - **Doctor:** one read-only check that this instance is worth driving: the process is up, the build is the expected one, the port belongs to this run. Run it first, and again after any failed drive.
 - **Drive:** how to act on the app through stable handles such as accessible names, data attributes, prompts and routes, never screen coordinates. Any helper script the skill ships is executable, and the skill shows how to call it.
@@ -35,7 +35,7 @@ Once the app runs, it gets a project skill, `.agents/skills/verify-<app>/`, that
 - **Cleanup:** stop what the run started, never by process name, and keep the evidence.
 - **Feature map:** `features/README.md` indexes the user-facing features, one file each, with the sections Sub-features, How to get to it (user POV), Driving it, and Gotchas.
 
-Prove the skill once before relying on it: launch, doctor, drive one feature, capture evidence, clean up, and check that the evidence is still there. The [doc-gardening pass](../.agents/skills/doc-gardening/SKILL.md) drives every feature in the map again and fixes the skill where it has drifted. A library can skip the skill: its tests already call it the way its users do.
+Nobody relies on the skill until it has run once end to end and its evidence survived cleanup. The [doc-gardening pass](../.claude/skills/doc-gardening/SKILL.md) drives every feature in the map again and fixes the skill where it has drifted. A library can skip the skill: its tests already call it the way its users do.
 
 ## Repo scripts
 The checks in `scripts/` have their own tests, next to each script as `*.test.mjs`, run by `npm run test:scripts` (Node's built-in test runner). They build their fixtures in temp directories. CI runs `npm run verify` on Linux as the required check, and on Windows and macOS as well, because the hooks and scripts run on all three.

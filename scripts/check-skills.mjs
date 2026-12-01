@@ -7,16 +7,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// .agents/skills/ is the source and .claude/skills/ its mirror; a repo where Claude Code is the only agent keeps
-// the skills in .claude/skills/ instead.
-const SKILL_ROOTS = ['.agents/skills', '.claude/skills'];
+// The project skills folder Claude Code reads.
+const SKILLS_ROOT = '.claude/skills';
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const NAME_MAX = 64;
 const DESCRIPTION_MAX = 1024;
-// Codex reads skills only from .agents/skills/, and reads this file instead of disable-model-invocation.
-const CODEX_ROOT = '.agents/skills';
-const CODEX_POLICY = 'agents/openai.yaml';
-const CODEX_USER_ONLY = /^\s*allow_implicit_invocation:\s*false\s*(#.*)?$/m;
 
 // A one-line YAML value: quotes removed, a trailing comment dropped, and null or ~ read as empty.
 function scalar(value) {
@@ -72,48 +67,44 @@ function frontmatterProblems(fields, folder) {
   const invocation = fields['disable-model-invocation'];
   if (invocation !== undefined && !/^(true|false)$/i.test(invocation))
     problems.push(`disable-model-invocation must be true or false, not "${invocation}"`);
+  for (const key of ['allowed-tools', 'hooks'])
+    if (key in fields)
+      problems.push(`${key} lets the skill act without asking; remove it and write the steps as instructions (docs/AGENT_TOOLS.md#settings)`);
   return problems;
 }
 
-// A skill that only a person may start has to say so to Claude Code and to Codex, or one of them runs it unasked.
-function codexPolicyProblem(root, dir, fields) {
-  const userOnly = /^true$/i.test(fields['disable-model-invocation'] ?? '');
-  const policyPath = join(root, dir, CODEX_POLICY);
-  const codexUserOnly = existsSync(policyPath) && CODEX_USER_ONLY.test(readFileSync(policyPath, 'utf8'));
-  if (userOnly && !codexUserOnly)
-    return `${dir}/SKILL.md: disable-model-invocation is true, but Codex can still run the skill on its own; add ${dir}/${CODEX_POLICY} with policy.allow_implicit_invocation: false`;
-  if (codexUserOnly && !userOnly)
-    return `${dir}/${CODEX_POLICY}: Codex runs the skill only when asked, but Claude Code can still run it on its own; set disable-model-invocation: true in SKILL.md, or delete the policy`;
-  return null;
+// Inline shell (!`cmd`) runs when the skill loads, before Claude reads it; settings.json also disables it.
+function bodyProblems(text) {
+  return /!`/.test(text)
+    ? ['inline shell (!`cmd`) runs before Claude reads the skill; tell Claude to run the command instead']
+    : [];
 }
 
 export function skillProblems(root) {
-  const skillsRoot = SKILL_ROOTS.find((dir) => existsSync(join(root, dir)));
-  if (!skillsRoot) return [];
+  if (!existsSync(join(root, SKILLS_ROOT))) return [];
   const problems = [];
-  const folders = readdirSync(join(root, skillsRoot), { withFileTypes: true })
+  const folders = readdirSync(join(root, SKILLS_ROOT), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort((a, b) => (a < b ? -1 : 1));
   for (const folder of folders) {
-    const dir = `${skillsRoot}/${folder}`;
+    const dir = `${SKILLS_ROOT}/${folder}`;
     // Listed rather than tested with existsSync, which ignores case on Windows and macOS but not on Linux.
     if (!readdirSync(join(root, dir)).includes('SKILL.md')) {
       problems.push(`${dir}: no SKILL.md (the name is case-sensitive); add one, or delete the folder`);
       continue;
     }
-    const fields = parseFrontmatter(readFileSync(join(root, dir, 'SKILL.md'), 'utf8'));
+    const text = readFileSync(join(root, dir, 'SKILL.md'), 'utf8');
+    const fields = parseFrontmatter(text);
     if (!fields) {
       problems.push(
         `${dir}/SKILL.md: no frontmatter; start the file with a --- line, name and description, and a closing --- line`,
       );
       continue;
     }
-    problems.push(...frontmatterProblems(fields, folder).map((problem) => `${dir}/SKILL.md: ${problem}`));
-    if (skillsRoot === CODEX_ROOT) {
-      const problem = codexPolicyProblem(root, dir, fields);
-      if (problem) problems.push(problem);
-    }
+    problems.push(
+      ...[...frontmatterProblems(fields, folder), ...bodyProblems(text)].map((problem) => `${dir}/SKILL.md: ${problem}`),
+    );
   }
   return problems;
 }

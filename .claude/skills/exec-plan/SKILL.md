@@ -9,10 +9,10 @@ The rules and the templates are in [docs/PLANS.md](../../../docs/PLANS.md); this
 
 ## Start
 1. List `docs/exec-plans/active/`. If a plan already covers the work, resume it instead.
-2. Copy the template from docs/PLANS.md to `docs/exec-plans/active/YYYY-MM-DD-<short-name>.md`, dated with today's UTC date.
-3. Fill in Purpose, Context and Plan. Split the plan into milestones that can each be verified on their own, and write the Validation commands.
-4. If the request leaves design choices open, interview the user before writing code. Ask in rounds: a round holds every open question that doesn't wait on another question's answer, numbered, each with your recommended answer and worded so that "yes" accepts it. Look facts up in the code and docs yourself; only decisions go to the user. Stop when no question is left and the user agrees you understand each other. Log each answer in the Decision log, and write a design doc for a decision that clears [the bar](../../../docs/design-docs/index.md). Add a term the interview settled to `docs/GLOSSARY.md` if it exists, or create it when the user and the code used different words for one thing ([KNOWLEDGE_BASE.md](../../../docs/KNOWLEDGE_BASE.md#growing-the-docs)).
-5. If milestones can run in parallel, or another person or a cloud agent will pick them up, split them into tickets.
+2. Copy the template from docs/PLANS.md to `docs/exec-plans/active/YYYY-MM-DD-<short-name>.md`, dated with today's UTC date. Fill in Purpose and Context.
+3. If the request leaves design choices open, run the [grill-with-docs skill](../grill-with-docs/SKILL.md) before planning milestones. It writes each decision into this plan's Decision log as it settles, terms into the glossary and hard-to-reverse decisions into design docs. Go on when the user has confirmed you understand each other.
+4. Fill in Plan from the settled decisions: milestones that can each be verified on their own, each with acceptance criteria that trace to Purpose or to a logged decision, and the Validation commands. A milestone whose shape still hangs on an open decision isn't ready: take that decision back to step 3.
+5. If milestones can run in parallel, or another person or another Claude Code session will pick them up, split them into tickets.
 
 ## Split into tickets
 1. Draft the tickets by the rules in [PLANS.md](../../../docs/PLANS.md#tickets): for each, a title naming the behavior it delivers, how to demonstrate it, and the tickets that block it.
@@ -28,6 +28,7 @@ The rules and the templates are in [docs/PLANS.md](../../../docs/PLANS.md); this
 
 ## While working
 - Tick milestones and log decisions in the same commits as the code, not at the end.
+- When the work reaches a decision the plan didn't settle, or a Surprise overturns one, stop and grill the user on that decision alone, as grill-with-docs does. Log the answer and update the affected milestones before you go on.
 - On a ticket, leave the plan's Progress lines alone: the ticket is done when the pull request that says `Closes #<n>` merges, and Finish ticks the lines. Decisions still go in the Decision log; if another ticket's pull request conflicts there, keep both lines.
 - Shortcuts go in the [tech-debt tracker](../../../docs/exec-plans/tech-debt-tracker.md) when you take them.
 
@@ -37,4 +38,4 @@ The rules and the templates are in [docs/PLANS.md](../../../docs/PLANS.md); this
 3. Fill in Outcome, move the file to `docs/exec-plans/completed/`, and update links to it.
 4. Run `npm run verify`.
 
-The interview in Start step 4 is adapted from [Matt Pocock's grilling skill](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) (MIT License, Copyright (c) 2026 Matt Pocock); the ticket rules follow his to-tickets skill.
+The ticket rules follow [Matt Pocock's to-tickets skill](https://github.com/mattpocock/skills/blob/main/skills/engineering/to-tickets/SKILL.md) (MIT License, Copyright (c) 2026 Matt Pocock).

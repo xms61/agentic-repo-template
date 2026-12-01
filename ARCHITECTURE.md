@@ -1,6 +1,6 @@
 ---
 status: stub
-last-verified: 2026-10-14
+last-verified: 2026-12-01
 ---
 
 # Architecture
@@ -10,7 +10,7 @@ TODO(template): fill this in once the first code exists. Keep it to what a reade
 ## Code map
 | Path | Holds |
 | :-- | :-- |
-| `scripts/` | Repo tooling: the doc, tracked-file and skills checks, the agent guard hook, setup |
+| `scripts/` | Repo tooling: the doc, tracked-file, skills and branch checks, the agent guard hook, setup |
 | `docs/` | The system of record ([KNOWLEDGE_BASE.md](docs/KNOWLEDGE_BASE.md)) |
 | TODO(template) | |
 

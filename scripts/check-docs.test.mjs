@@ -157,11 +157,11 @@ test('reports exec plans missing their required sections', () => {
 test('checks links in agent config but needs no frontmatter there', () => {
   const root = minimalRepo({
     'README.md': '# Readme\n',
-    '.github/copilot-instructions.md': '[Map](../AGENTS.md)\n',
-    '.agents/skills/plan/SKILL.md': '---\nname: plan\n---\n[Gone](../../../docs/GONE.md)\n',
+    '.github/pull_request_template.md': '[Map](../AGENTS.md)\n',
+    '.claude/skills/plan/SKILL.md': '---\nname: plan\n---\n[Gone](../../../docs/GONE.md)\n',
   });
   assert.deepEqual(checkDocs(root, TODAY).errors, [
-    '.agents/skills/plan/SKILL.md: broken link to ../../../docs/GONE.md',
+    '.claude/skills/plan/SKILL.md: broken link to ../../../docs/GONE.md',
   ]);
 });
 

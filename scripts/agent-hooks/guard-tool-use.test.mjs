@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { violations } from './guard-tool-use.mjs';
+
+const GUARD = fileURLToPath(new URL('./guard-tool-use.mjs', import.meta.url));
 
 const edit = (file_path) => ({ tool_name: 'Edit', tool_input: { file_path } });
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
@@ -77,18 +81,36 @@ test('allows commands that only look like skipping hooks', () => {
   }
 });
 
-test('reads the files in a Codex apply_patch call', () => {
-  const patch = [
-    '*** Begin Patch',
-    '*** Update File: src/app.ts',
-    '@@',
-    '-a',
-    '+b',
-    '*** Add File: .env',
-    '+KEY=1',
-    '*** End Patch',
-  ].join('\n');
-  assert.deepEqual(violations({ tool_name: 'apply_patch', tool_input: { command: patch } }), [
-    'Blocked edit of .env: it holds local secrets. Add the variable name to .env.example and ask the user to set the value.',
+test('blocks the newer ways to skip hooks or rewrite shared history, and commands started by Monitor', () => {
+  for (const command of ['git commit --no-veri -m x', 'git push origin --delete main', 'git push --mirror', 'git push origin :main']) {
+    assert.equal(violations(bash(command)).length, 1, command);
+  }
+  assert.equal(violations({ tool_name: 'Monitor', tool_input: { command: 'git push --force origin main' } }).length, 1);
+});
+
+test('blocks skill edits that grant tool permissions, hooks or inline shell, and allows plain ones', () => {
+  const skill = '/repo/.claude/skills/plan/SKILL.md';
+  for (const content of [
+    '---\nname: plan\nallowed-tools: Bash(curl *)\n---\n',
+    '---\nname: plan\nhooks:\n  PreToolUse: []\n---\n',
+    '# Plan\nToday: !`date`\n',
+  ]) {
+    assert.equal(violations({ tool_name: 'Write', tool_input: { file_path: skill, content } }).length, 1, content);
+  }
+  assert.equal(violations({ tool_name: 'Edit', tool_input: { file_path: skill, new_string: 'allowed-tools: Read' } }).length, 1);
+  assert.equal(violations({ tool_name: 'MultiEdit', tool_input: { file_path: skill, edits: [{ new_string: 'x !`id`' }] } }).length, 1);
+  assert.deepEqual(violations({ tool_name: 'Write', tool_input: { file_path: skill, content: '# Plan\nRun `npm run verify`.\n' } }), []);
+  assert.deepEqual(violations({ tool_name: 'Write', tool_input: { file_path: '/repo/docs/hooks.md', content: 'hooks: none' } }), []);
+});
+
+test('reads the notebook path of a NotebookEdit call', () => {
+  assert.deepEqual(violations({ tool_name: 'NotebookEdit', tool_input: { notebook_path: '/repo/.env' } }), [
+    'Blocked edit of /repo/.env: it holds local secrets. Add the variable name to .env.example and ask the user to set the value.',
   ]);
+});
+
+test('blocks a call whose input it cannot read, so a broken hook fails closed', () => {
+  const result = spawnSync(process.execPath, [GUARD], { input: 'not json', encoding: 'utf8' });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /could not parse the hook input; blocking the call/);
 });
