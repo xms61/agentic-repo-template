@@ -63,15 +63,17 @@ const CONTENT_RULES = [
   },
   {
     path: WORKFLOW_PATH,
+    // A comment runs nothing, and `.claude/` paths are not the claude command.
+    skipComments: true,
     patterns: [
       /anthropics\/claude-code(-base)?-action/i,
       /@anthropic-ai\//i,
       /claude\.ai\/install/i,
-      /\bclaude\b[^\n]*?\s(-p|--print)\b|\bclaude\s+ultrareview\b/,
+      /(?<![\w./-])claude\s(?:[^\n#]*?\s)?(-p|--print)\b|(?<![\w./-])claude\s+ultrareview\b/,
       /\b(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)\b/,
       /\b(OPENAI|AZURE_OPENAI|GEMINI|GOOGLE_GENAI|MISTRAL|GROQ|XAI|DEEPSEEK|OPENROUTER|COHERE)_API_KEY\b/,
       /openai\/codex-action|google-github-actions\/run-gemini-cli|actions\/ai-inference/i,
-      /\bgh\s+models\b|^\s*models\s*:\s*(read|write)\b/,
+      /\bgh\s+models\b|\bmodels\s*:\s*(read|write)\b|\bpermissions\s*:\s*(read|write)-all\b/,
       /api\.(anthropic|openai)\.com|generativelanguage\.googleapis\.com|models\.github\.ai/i,
     ],
     reason:
@@ -127,6 +129,7 @@ function contentErrors(path, text, machinePatterns) {
     if (machinePatterns.some((pattern) => pattern.test(line)))
       errors.push(`line ${index + 1}: this machine's user or host name`);
     for (const rule of rules) {
+      if (rule.skipComments && /^\s*#/.test(line)) continue;
       const hit = rule.matches ? rule.matches(line) : rule.patterns.some((pattern) => pattern.test(line));
       if (hit) errors.push(`line ${index + 1}: ${rule.reason}`);
     }

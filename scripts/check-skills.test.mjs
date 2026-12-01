@@ -118,6 +118,21 @@ test('reports skills that grant tool permissions, hooks or inline shell', () => 
   ]);
 });
 
+test('reports permission keys written quoted or with a space before the colon, which YAML still reads', () => {
+  const root = repoWith({
+    '.claude/skills/a/SKILL.md': skill('name: a\ndescription: A.\n"hooks":\n  PreToolUse: []'),
+    '.claude/skills/b/SKILL.md': skill("name: b\ndescription: B.\n'allowed-tools': Bash(*)"),
+    '.claude/skills/c/SKILL.md': skill('name: c\ndescription: C.\nhooks :\n  Stop: []'),
+  });
+  const grant = (key) =>
+    `${key} lets the skill act without asking; remove it and write the steps as instructions (docs/AGENT_TOOLS.md#settings)`;
+  assert.deepEqual(skillProblems(root), [
+    `.claude/skills/a/SKILL.md: ${grant('hooks')}`,
+    `.claude/skills/b/SKILL.md: ${grant('allowed-tools')}`,
+    `.claude/skills/c/SKILL.md: ${grant('hooks')}`,
+  ]);
+});
+
 test('reports a disable-model-invocation that is not true or false', () => {
   const root = repoWith({ '.claude/skills/a/SKILL.md': skill('name: a\ndescription: A.\ndisable-model-invocation: yes') });
   assert.deepEqual(skillProblems(root), [

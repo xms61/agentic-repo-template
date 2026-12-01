@@ -3,18 +3,19 @@
 // shell commands that bypass the repo's guardrails. Instructions in AGENTS.md are requests; this is the
 // enforcement. Exit code 2 blocks the call and sends stderr back to the agent, so each message says what to do
 // instead. It fails closed: input it can't read is blocked too, and settings.json sets onFailure to block, so a
-// crash or a timeout blocks rather than lets the call through.
-import { readFileSync } from 'node:fs';
+// crash or a timeout blocks rather than lets the call through. Change it in one edit: a half-edited hook that
+// crashes blocks every later edit, this file's included.
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { escalationProblems } from '../check-skills.mjs';
 
 const BLOCKED = 2;
 // Monitor runs a shell command too, and a Bash matcher also fires for it.
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
 // A skill that Claude may edit without asking must not be able to grant itself more: tool permissions, hooks,
-// or inline shell that runs when the skill loads.
-const SKILL_PATH = /(^|\/)\.claude\/skills\//;
-const SKILL_ESCALATION = /^\s*(allowed-tools|hooks)\s*:|!`/m;
+// or inline shell that runs when the skill loads. Only SKILL.md is read that way; helper scripts beside it aren't.
+const SKILL_FILE = /(^|\/)\.claude\/skills\/.+\/SKILL\.md$/;
 const FILE_RULES = [
   {
     test: (path) => /(^|\/)\.env(\.[^/]+)?$/.test(path) && !/(^|\/)\.env\.example$/.test(path),
@@ -80,8 +81,9 @@ const COMMAND_RULES = [
     reason: 'skips the git hooks that check secrets and docs. Fix what the hook reports instead.',
   },
   {
+    // Unique prefixes count here too: --del is --delete, --mirr is --mirror, --force-w is --force-with-lease.
     test: (command) =>
-      /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(-f|-d|--force|--force-with-lease|--delete|--mirror)(=\S*)?(?=\s|$)|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s[+:]\S/.test(command),
+      /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s(-f|-d|--force(-w[\w-]*)?|--de(l(e(te?)?)?)?|--mi(r(r(or?)?)?)?)(=\S*)?(?=\s|$)|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*\s[+:]\S/.test(command),
     reason: 'rewrites or deletes shared history. Ask the user to run it.',
   },
   {
@@ -89,16 +91,25 @@ const COMMAND_RULES = [
     reason: 'touches .env, which holds local secrets. Read .env.example for the variable names, and ask the user for values.',
   },
 ];
+
 function editedPaths(event) {
   const input = event.tool_input ?? {};
   return [input.file_path, input.notebook_path].filter((path) => typeof path === 'string');
 }
 
-// The text an edit writes: Write's content, Edit's new_string, each MultiEdit edit, NotebookEdit's new_source.
-function writtenText(event) {
+function applyEdit(text, { old_string, new_string, replace_all } = {}) {
+  if (typeof old_string !== 'string' || typeof new_string !== 'string') return text;
+  if (old_string === '') return new_string + text;
+  return replace_all ? text.split(old_string).join(new_string) : text.replace(old_string, () => new_string);
+}
+
+// The file as the edit would leave it, so a key split between an edit and the text already there is still seen.
+function fileAfterEdit(event, path) {
   const input = event.tool_input ?? {};
-  const edits = Array.isArray(input.edits) ? input.edits.map((edit) => edit?.new_string) : [];
-  return [input.content, input.new_string, input.new_source, ...edits].filter((text) => typeof text === 'string').join('\n');
+  if (event.tool_name === 'Write') return String(input.content ?? '');
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  if (Array.isArray(input.edits)) return input.edits.reduce(applyEdit, current);
+  return applyEdit(current, input);
 }
 
 function shellCommand(event) {
@@ -107,13 +118,14 @@ function shellCommand(event) {
 
 export function violations(event) {
   const found = [];
-  for (const path of editedPaths(event).map((p) => p.replace(/\\/g, '/'))) {
+  for (const rawPath of editedPaths(event)) {
+    const path = rawPath.replace(/\\/g, '/');
     const rule = FILE_RULES.find(({ test }) => test(path));
     if (rule) found.push(`Blocked edit of ${path}: it ${rule.reason}`);
-    if (SKILL_PATH.test(path) && SKILL_ESCALATION.test(writtenText(event)))
-      found.push(
-        `Blocked edit of ${path}: project skills carry no allowed-tools, hooks or inline shell (!\`cmd\`), which would run without asking. Write the steps as instructions instead.`,
-      );
+    if (SKILL_FILE.test(path)) {
+      const problems = escalationProblems(fileAfterEdit(event, rawPath));
+      if (problems.length) found.push(`Blocked edit of ${path}: ${problems.join('; ')}`);
+    }
   }
   const command = shellCommand(event);
   for (const { test, reason } of COMMAND_RULES) {
